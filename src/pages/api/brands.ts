@@ -32,7 +32,13 @@ const ALL_BRANDS_QUERY = `
   }
 `
 
-export const GET: APIRoute = async () => {
+export const GET: APIRoute = async ({ request, locals }) => {
+  const cache = typeof caches === 'undefined' ? undefined : await caches.open('brands')
+  const cacheKey = new URL('/api/brands', request.url).toString()
+
+  const cached = await cache?.match(cacheKey)
+  if (cached) return cached
+
   try {
     const response = await fetch(GRAPHQL_ENDPOINT, {
       method: 'POST',
@@ -41,15 +47,17 @@ export const GET: APIRoute = async () => {
     })
 
     const data = await response.json()
+    const body = JSON.stringify(data)
+    const headers = {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=300, s-maxage=3600',
+    }
 
-    return new Response(JSON.stringify(data), {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json',
-        // Cache at the Cloudflare edge for 1 hour; browsers may cache for 5 minutes
-        'Cache-Control': 'public, max-age=300, s-maxage=3600',
-      },
-    })
+    if (cache && response.ok && data?.data?.brands?.edges) {
+      locals.runtime.ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers })))
+    }
+
+    return new Response(body, { status: 200, headers })
   } catch (error) {
     console.error('Brands API error:', error)
     return new Response(
