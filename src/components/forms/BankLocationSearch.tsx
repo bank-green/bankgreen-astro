@@ -39,6 +39,10 @@ function BankLocationSearch({
   const [isInitialized, setIsInitialized] = useState(false)
   const [includeCreditUnions, setIncludeCreditUnions] = useState(false)
 
+  useEffect(() => {
+    prefetchAllBrands()
+  }, [])
+
   // Fetch all banks (unfiltered) when country/state changes
   useEffect(() => {
     // Don't fetch on initial mount - wait for geo-detection or user interaction
@@ -58,9 +62,6 @@ function BankLocationSearch({
           const stateQuery = country === 'US' ? state : undefined
           const brands = await fetchBrandsByCountry(country, stateQuery)
           setAllBanks(brands)
-          // Background prefetch — populates the module-level cache so all
-          // subsequent country changes are served from memory, not the network
-          prefetchAllBrands()
         }
       } catch (error) {
         console.error('Error loading banks:', error)

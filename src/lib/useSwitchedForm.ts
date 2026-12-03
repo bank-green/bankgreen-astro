@@ -1,7 +1,7 @@
 import type { Bank } from '@lib/banks'
 import { COUNTRY_TO_CURRENCY } from '@lib/constants/switch-survey'
 import { detectUserLocation } from '@lib/geolocation'
-import { fetchAllBrandsWithCache } from '@lib/queries/brands'
+import { fetchAllBrandsWithCache, prefetchAllBrands } from '@lib/queries/brands'
 import { submitSwitchedSurvey } from '@lib/queries/switch-survey'
 import { fetchBanksForCountry, fetchBanksForCurrency } from '@lib/queries/switch-survey-banks'
 import { useForm } from '@mantine/form'
@@ -60,6 +60,7 @@ export function useSwitchedForm({
   const loadBanks = useCallback(() => {
     if (hasLoadedBanks.current) return
     hasLoadedBanks.current = true
+    prefetchAllBrands()
 
     const key = ''
     bankRequestKey.current = key

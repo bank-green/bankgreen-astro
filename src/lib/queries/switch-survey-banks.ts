@@ -4,7 +4,7 @@ import { graphqlFetch } from '@lib/graphql'
 import {
   BRANDS_BY_COUNTRY_QUERY,
   fetchAllBrandsWithCache,
-  getCachedAllBrands,
+  raceAllBrands,
 } from '@lib/queries/brands'
 
 interface BrandsResponse {
@@ -20,10 +20,7 @@ function filterByCountries(brands: Bank[], countries: string[]): Bank[] {
   return brands.filter((brand) => brand.countries?.some((c) => wanted.has(c.code)))
 }
 
-export function fetchBanksForCountry(country: string): Promise<Bank[]> {
-  const allBrands = getCachedAllBrands()
-  if (allBrands) return Promise.resolve(filterByCountries(allBrands, [country]))
-
+function queryCountry(country: string): Promise<Bank[]> {
   const inFlight = countryRequests.get(country)
   if (inFlight) return inFlight
 
@@ -35,23 +32,26 @@ export function fetchBanksForCountry(country: string): Promise<Bank[]> {
     )
     .catch((error) => {
       countryRequests.delete(country)
-      console.error(`Error fetching banks for country (${country}):`, error)
-      return [] as Bank[]
+      throw error
     })
 
   countryRequests.set(country, request)
   return request
 }
 
+export function fetchBanksForCountry(country: string): Promise<Bank[]> {
+  return raceAllBrands(
+    (allBrands) => filterByCountries(allBrands, [country]),
+    () => queryCountry(country)
+  )
+}
+
 export async function fetchBanksForCurrency(currency: string): Promise<Bank[]> {
   const countries = CURRENCY_TO_COUNTRIES[currency]
   if (!countries?.length) return []
 
-  const allBrands = getCachedAllBrands()
-  if (allBrands) return filterByCountries(allBrands, countries)
+  const allBrands = await fetchAllBrandsWithCache()
+  if (allBrands.length) return filterByCountries(allBrands, countries)
 
-  if (countries.length === 1) return fetchBanksForCountry(countries[0])
-
-  const brands = await fetchAllBrandsWithCache()
-  return filterByCountries(brands, countries)
+  return countries.length === 1 ? fetchBanksForCountry(countries[0]) : []
 }
