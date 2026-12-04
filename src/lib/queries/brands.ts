@@ -204,52 +204,57 @@ export async function fetchAllBrands(): Promise<Bank[]> {
   }
 }
 
-export function getCachedAllBrands(): Bank[] | null {
-  return brandsCache.get(ALL_BRANDS_CACHE_KEY) ?? null
+const COUNTRY_QUERY_HEAD_START_MS = 500
+
+export async function raceAllBrands(
+  filter: (brands: Bank[]) => Bank[],
+  countryQuery: () => Promise<Bank[]>
+): Promise<Bank[]> {
+  const fromAll = fetchAllBrandsWithCache().then((brands) =>
+    brands.length ? filter(brands) : Promise.reject(new Error('No brands from /api/brands'))
+  )
+  const headStart = new Promise<null>((resolve) =>
+    setTimeout(() => resolve(null), COUNTRY_QUERY_HEAD_START_MS)
+  )
+
+  const early = await Promise.race([fromAll, headStart]).catch(() => null)
+  if (early) return early
+
+  return Promise.any([fromAll, countryQuery()]).catch((error) => {
+    console.error('Error fetching brands:', error)
+    return []
+  })
 }
 
 export async function fetchBrandsByCountry(country: string, state?: string): Promise<Bank[]> {
   const stateTag = state ? getStateTag(state) : undefined
   const cacheKey = stateTag ? `${country}:${stateTag}` : country
 
-  // If the full dataset is already cached or in-flight, wait for it then filter
-  if (allBrandsFetchPromise) {
-    await allBrandsFetchPromise
-    const allBrands = brandsCache.get(ALL_BRANDS_CACHE_KEY)
-    if (allBrands) {
-      return allBrands.filter((brand) => {
+  const cached = brandsCache.get(cacheKey)
+  if (cached) return cached
+
+  return raceAllBrands(
+    (allBrands) =>
+      allBrands.filter((brand) => {
         const inCountry = brand.countries?.some((c) => c.code === country)
         if (!inCountry) return false
         if (!stateTag) return true
         return brand.stateLicensed?.some((s) => s.tag === stateTag) ?? false
-      })
+      }),
+    async () => {
+      const variables: { country: string; state?: string } = { country }
+      if (stateTag) variables.state = stateTag
+
+      const data = await graphqlFetch<BrandsResponse>(BRANDS_BY_COUNTRY_QUERY, variables)
+      if (!data?.brands?.edges) throw new Error('No brands data in response')
+
+      const brands = data.brands.edges
+        .map((edge) => edge.node)
+        .filter((brand) => brand.commentary?.displayOnWebsite !== false)
+      brandsCache.set(cacheKey, brands)
+      return brands
     }
-  }
-
-  // Check country-specific cache
-  const cached = brandsCache.get(cacheKey)
-  if (cached) return cached
-
-  try {
-    const variables: { country: string; state?: string } = { country }
-    if (stateTag) variables.state = stateTag
-
-    const data = await graphqlFetch<BrandsResponse>(BRANDS_BY_COUNTRY_QUERY, variables)
-
-    if (!data?.brands?.edges) {
-      console.warn('No brands data in response')
-      return []
-    }
-
-    const brands = data.brands.edges
-      .map((edge) => edge.node)
-      .filter((brand) => brand.commentary?.displayOnWebsite !== false)
-    brandsCache.set(cacheKey, brands)
-    return brands
-  } catch (error) {
-    console.error('Error fetching brands:', error)
-    return []
-  }
+  )
 }
 
 /**
